@@ -15,6 +15,12 @@ class ContextToTokenPredictor(nn.Module):
         num_heads: int,
     ) -> None:
         super().__init__()
+        self.codebook_size = codebook_size
+        self.max_target_tokens = max_target_tokens
+        self.d_model = d_model
+        self.num_encoder_layers = num_encoder_layers
+        self.num_decoder_layers = num_decoder_layers
+        self.num_heads = num_heads
         self.visual = nn.Sequential(
             nn.Conv2d(1, d_model // 2, kernel_size=3, stride=(2, 2), padding=1),
             nn.ReLU(),
@@ -34,7 +40,7 @@ class ContextToTokenPredictor(nn.Module):
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_encoder_layers)
         self.decoder = nn.TransformerDecoder(decoder_layer, num_layers=num_decoder_layers)
-        self.token_embedding = nn.Embedding(codebook_size, d_model)
+        self.token_embedding = nn.Embedding(codebook_size + 1, d_model)
         self.position_embedding = nn.Embedding(max_target_tokens, d_model)
         self.output = nn.Linear(d_model, codebook_size)
 
@@ -48,5 +54,13 @@ class ContextToTokenPredictor(nn.Module):
         memory = self.encode_context(context)
         positions = torch.arange(target_tokens.size(1), device=target_tokens.device).unsqueeze(0)
         target = self.token_embedding(target_tokens) + self.position_embedding(positions)
-        decoded = self.decoder(tgt=target, memory=memory)
+        mask = torch.triu(
+            torch.full(
+                (target_tokens.size(1), target_tokens.size(1)),
+                float("-inf"),
+                device=target_tokens.device,
+            ),
+            diagonal=1,
+        )
+        decoded = self.decoder(tgt=target, memory=memory, tgt_mask=mask)
         return self.output(decoded)
