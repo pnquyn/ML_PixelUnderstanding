@@ -42,6 +42,7 @@ Rendering requirements already implemented in the repo:
 - `Times New Roman`
 - font size `24`
 - image width = `max_width` from the CSV row
+- project-local `fonts/` is checked before system font paths
 
 ## Setup
 
@@ -145,6 +146,8 @@ Default output:
 
 - `synthetic/synthetic_train.csv`
 
+You can keep this file separate and inject it into training later with `--synthetic-csv`.
+
 ## Model Design
 
 ### Tokenizer stage
@@ -192,10 +195,34 @@ Each sample collage contains `4` fixed samples:
 
 ## Training
 
+Training augmentation is active by default inside the trainers:
+
+- tokenizer train data uses target augmentation
+- predictor train data uses context augmentation and target augmentation
+- validation remains clean and unaugmented
+
+Synthetic data is optional:
+
+- main trainer input stays `manifest.csv`
+- pass `--synthetic-csv synthetic/synthetic_train.csv` to append synthetic rendered samples into the train split
+- synthetic samples are rendered automatically under `--synthetic-render-dir`
+
 ### 1. Train tokenizer
 
 ```powershell
 torchrun --nproc_per_node=2 -m ocrfree.training.tokenizer_trainer --train-manifest renders\train\manifest.csv --val-manifest renders\val\manifest.csv --output-dir checkpoints\tokenizer
+```
+
+With synthetic data:
+
+```powershell
+$env:PYTHONPATH = "src"
+torchrun --nproc_per_node=2 -m ocrfree.training.tokenizer_trainer `
+  --train-manifest renders\train\manifest.csv `
+  --val-manifest renders\val\manifest.csv `
+  --output-dir checkpoints\tokenizer `
+  --synthetic-csv synthetic\synthetic_train.csv `
+  --synthetic-render-dir renders\synthetic
 ```
 
 Full example with explicit hyperparameters:
@@ -231,6 +258,19 @@ torchrun --nproc_per_node=2 -m ocrfree.training.tokenizer_trainer `
 
 ```powershell
 torchrun --nproc_per_node=2 -m ocrfree.training.predictor_trainer --train-manifest renders\train\manifest.csv --val-manifest renders\val\manifest.csv --tokenizer-checkpoint checkpoints\tokenizer\best.pt --output-dir checkpoints\predictor
+```
+
+With synthetic data:
+
+```powershell
+$env:PYTHONPATH = "src"
+torchrun --nproc_per_node=2 -m ocrfree.training.predictor_trainer `
+  --train-manifest renders\train\manifest.csv `
+  --val-manifest renders\val\manifest.csv `
+  --tokenizer-checkpoint checkpoints\tokenizer\best.pt `
+  --output-dir checkpoints\predictor `
+  --synthetic-csv synthetic\synthetic_train.csv `
+  --synthetic-render-dir renders\synthetic
 ```
 
 Full example with explicit hyperparameters:
@@ -334,6 +374,18 @@ env["PYTHONPATH"] = str(Path.cwd() / "src")
 subprocess.run(["python", "scripts/render_dataset.py"], check=True, env=env)
 ```
 
+### 2.5 Optional synthetic CSV generation
+
+```python
+import os
+import subprocess
+
+env = os.environ.copy()
+env["PYTHONPATH"] = str(Path.cwd() / "src")
+
+subprocess.run(["python", "scripts/generate_synthetic_data.py"], check=True, env=env)
+```
+
 ### 3. Train tokenizer
 
 ```python
@@ -356,6 +408,10 @@ subprocess.run(
         "renders/val/manifest.csv",
         "--output-dir",
         "checkpoints/tokenizer",
+        "--synthetic-csv",
+        "synthetic/synthetic_train.csv",
+        "--synthetic-render-dir",
+        "renders/synthetic",
         "--epochs",
         "30",
         "--batch-size",
@@ -395,6 +451,10 @@ subprocess.run(
         "checkpoints/tokenizer/best.pt",
         "--output-dir",
         "checkpoints/predictor",
+        "--synthetic-csv",
+        "synthetic/synthetic_train.csv",
+        "--synthetic-render-dir",
+        "renders/synthetic",
         "--epochs",
         "40",
         "--batch-size",
