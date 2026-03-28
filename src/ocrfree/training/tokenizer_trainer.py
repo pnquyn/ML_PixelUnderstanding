@@ -86,7 +86,12 @@ def train_one_tokenizer_epoch(model, loader, optimizer, scaler, device):
         optimizer.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
             recon, _, q_loss = model(target)
-            loss = compute_tokenizer_loss(recon, target, q_loss)
+        with torch.amp.autocast(device_type=device.type, enabled=False):
+            loss = compute_tokenizer_loss(
+                recon.to(torch.float32),
+                target.to(torch.float32),
+                q_loss.to(torch.float32),
+            )
         scaler.scale(loss).backward()
         scaler.step(optimizer)
         scaler.update()
