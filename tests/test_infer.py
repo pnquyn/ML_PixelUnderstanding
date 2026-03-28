@@ -1,6 +1,9 @@
-import torch
+from pathlib import Path
 
-from ocrfree.infer import greedy_decode_tokens
+import torch
+from PIL import Image
+
+from ocrfree.infer import greedy_decode_tokens, save_predicted_image
 
 
 class DummyModel:
@@ -18,3 +21,12 @@ def test_greedy_decode_tokens_returns_fixed_length_sequence() -> None:
     tokens = greedy_decode_tokens(model=model, context=context, bos_token=0, steps=6)
     assert tokens.shape == (1, 6)
     assert torch.all(tokens[:, 1:] == 3)
+
+
+def test_save_predicted_image_writes_png(tmp_path: Path) -> None:
+    output = tmp_path / "predicted.png"
+    image_tensor = torch.ones(1, 32, 384)
+    save_predicted_image(image_tensor, output)
+    saved = Image.open(output)
+    assert output.exists()
+    assert saved.size == (384, 32)

@@ -9,6 +9,8 @@ class VectorQuantizer(nn.Module):
     def __init__(self, codebook_size: int, code_dim: int) -> None:
         super().__init__()
         self.embedding = nn.Embedding(codebook_size, code_dim)
+        self.code_dim = code_dim
+        self.codebook_size = codebook_size
         self.embedding.weight.data.uniform_(-1.0 / codebook_size, 1.0 / codebook_size)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -55,6 +57,17 @@ class VQVAE(nn.Module):
 
     def decode(self, z: torch.Tensor) -> torch.Tensor:
         return self.decoder(z)
+
+    @property
+    def latent_shape(self) -> tuple[int, int]:
+        return (4, 48)
+
+    def codes_to_quantized(self, codes: torch.Tensor) -> torch.Tensor:
+        quantized = self.quantizer.embedding(codes).permute(0, 3, 1, 2).contiguous()
+        return quantized
+
+    def decode_codes(self, codes: torch.Tensor) -> torch.Tensor:
+        return self.decode(self.codes_to_quantized(codes))
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         quantized, codes, q_loss = self.encode(x)
