@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 from PIL import Image
 
-from ocrfree.data.rendering import render_split_dataset, render_text_image
+from ocrfree.data.rendering import _font_candidates, render_split_dataset, render_text_image
 
 
 def test_render_text_image_respects_canvas_size(tmp_path: Path) -> None:
@@ -16,6 +16,12 @@ def test_render_text_image_respects_canvas_size(tmp_path: Path) -> None:
     )
     image = Image.open(out_path)
     assert image.size == (200, 32)
+
+
+def test_font_candidates_prefer_project_local_fonts() -> None:
+    candidates = _font_candidates()
+    assert candidates
+    assert Path(candidates[0]).as_posix().endswith("fonts/Tinos-Regular.ttf")
 
 
 def test_render_split_dataset_creates_manifest_and_images(tmp_path: Path) -> None:

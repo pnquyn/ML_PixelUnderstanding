@@ -9,14 +9,21 @@ from PIL import Image, ImageDraw, ImageFont
 from ocrfree.config import FONT_SIZE
 
 
-def _load_font() -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = [
+def _font_candidates() -> list[str]:
+    project_root = Path(__file__).resolve().parents[3]
+    return [
+        str(project_root / "fonts" / "Tinos-Regular.ttf"),
+        str(project_root / "fonts" / "times.ttf"),
+        str(project_root / "fonts" / "Times New Roman.ttf"),
         "times.ttf",
         "Times New Roman.ttf",
         "C:/Windows/Fonts/times.ttf",
         "C:/Windows/Fonts/timesbd.ttf",
     ]
-    for candidate in candidates:
+
+
+def _load_font() -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for candidate in _font_candidates():
         try:
             return ImageFont.truetype(candidate, FONT_SIZE)
         except OSError:
