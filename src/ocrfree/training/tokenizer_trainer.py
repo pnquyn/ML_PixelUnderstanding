@@ -9,12 +9,15 @@ import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import ConcatDataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
+from tqdm.auto import tqdm
 
 from ocrfree.data.datasets import RenderedTargetDataset
 from ocrfree.data.preprocessing import build_target_augment
 from ocrfree.data.rendering import render_split_dataset
 from ocrfree.models.vqvae import VQVAE
 from ocrfree.training.common import (
+    distributed_barrier,
+    format_metric_message,
     init_distributed,
     is_rank_zero,
     load_checkpoint_state,
@@ -81,7 +84,13 @@ def select_tokenizer_sample_rows(dataset, model, sample_ids, device):
 def train_one_tokenizer_epoch(model, loader, optimizer, scaler, device):
     model.train()
     total = torch.tensor(0.0, device=device)
-    for batch in loader:
+    progress = tqdm(
+        loader,
+        desc="Tokenizer train",
+        leave=False,
+        disable=not is_rank_zero(),
+    )
+    for batch in progress:
         target = batch["target"].to(device)
         optimizer.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
@@ -96,6 +105,8 @@ def train_one_tokenizer_epoch(model, loader, optimizer, scaler, device):
         scaler.step(optimizer)
         scaler.update()
         total += loss.detach()
+        if is_rank_zero():
+            progress.set_postfix({"loss": f"{float(loss.detach().cpu()):.4f}"})
     return reduce_mean(total / max(1, len(loader)))
 
 
@@ -256,7 +267,12 @@ def run_tokenizer_training(
                 save_sample_ids(output_dir / "val_sample_ids.json", val_sample_ids)
 
     metrics: dict[str, float] = {}
-    for epoch in range(start_epoch, epochs + 1):
+    epoch_progress = tqdm(
+        range(start_epoch, epochs + 1),
+        desc="Tokenizer epochs",
+        disable=not is_rank_zero(),
+    )
+    for epoch in epoch_progress:
         if train_sampler is not None:
             train_sampler.set_epoch(epoch)
         train_loss = train_one_tokenizer_epoch(model, train_loader, optimizer, scaler, device_obj)
@@ -345,8 +361,20 @@ def run_tokenizer_training(
                     extra=checkpoint_extra,
                 )
             metrics.update({key: float(value) for key, value in validation.items() if key != "rows"})
+            summary = format_metric_message(
+                f"[Tokenizer][Epoch {epoch}/{epochs}]",
+                metrics,
+                ["train_loss", "val_recon_loss", "val_l1", "val_bce", "val_q_loss"],
+            )
+            tqdm.write(summary)
+            epoch_progress.set_postfix(
+                {
+                    "train": f"{metrics['train_loss']:.4f}",
+                    "val": f"{metrics['val_recon_loss']:.4f}",
+                }
+            )
         if distributed:
-            dist.barrier()
+            distributed_barrier(device_obj)
 
     return metrics
 

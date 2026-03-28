@@ -49,6 +49,23 @@ def reduce_mean(value: torch.Tensor) -> torch.Tensor:
     return reduced
 
 
+def distributed_barrier(device: torch.device) -> None:
+    if not is_distributed():
+        return
+    if device.type == "cuda" and device.index is not None:
+        dist.barrier(device_ids=[device.index])
+        return
+    dist.barrier()
+
+
+def format_metric_message(label: str, metrics: dict[str, float], order: list[str]) -> str:
+    parts = [label]
+    for key in order:
+        if key in metrics:
+            parts.append(f"{key}={metrics[key]:.4f}")
+    return " | ".join(parts)
+
+
 def save_sample_ids(path: Path, sample_ids: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(sample_ids, indent=2), encoding="utf-8")
