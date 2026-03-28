@@ -11,3 +11,9 @@ def greedy_decode_tokens(model, context: torch.Tensor, bos_token: int, steps: in
         next_token = logits[:, -1].argmax(dim=-1, keepdim=True)
         tokens = torch.cat([tokens, next_token], dim=1)
     return tokens
+
+
+def load_predictor_bundle(predictor_checkpoint, tokenizer_checkpoint, device):
+    predictor_state = torch.load(predictor_checkpoint, map_location=device)
+    tokenizer_state = torch.load(tokenizer_checkpoint, map_location=device)
+    return predictor_state, tokenizer_state
