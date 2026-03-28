@@ -62,11 +62,12 @@ def save_checkpoint_state(
     checkpoint_path: Path,
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
-    scaler: torch.cuda.amp.GradScaler,
+    scaler: torch.amp.GradScaler,
     epoch: int,
     best_metric: float,
     config: dict[str, Any],
-    sample_ids: list[str],
+    train_sample_ids: list[str],
+    val_sample_ids: list[str],
     extra: dict[str, Any] | None = None,
 ) -> None:
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +78,8 @@ def save_checkpoint_state(
         "scaler_state": scaler.state_dict(),
         "best_metric": best_metric,
         "config": config,
-        "sample_ids": sample_ids,
+        "train_sample_ids": train_sample_ids,
+        "val_sample_ids": val_sample_ids,
     }
     if extra:
         payload.update(extra)
