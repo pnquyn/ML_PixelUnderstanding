@@ -7,10 +7,12 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
 from ocrfree.data.datasets import RenderedTargetDataset
+from ocrfree.data.preprocessing import build_target_augment
+from ocrfree.data.rendering import render_split_dataset
 from ocrfree.models.vqvae import VQVAE
 from ocrfree.training.common import (
     init_distributed,
@@ -49,6 +51,9 @@ def build_tokenizer_argparser() -> argparse.ArgumentParser:
     parser.add_argument("--hidden-dim", type=int, default=64)
     parser.add_argument("--codebook-size", type=int, default=512)
     parser.add_argument("--code-dim", type=int, default=64)
+    parser.add_argument("--synthetic-csv", default="")
+    parser.add_argument("--synthetic-render-dir", default="renders/synthetic")
+    parser.add_argument("--disable-synthetic", action="store_true")
     return parser
 
 
@@ -103,6 +108,23 @@ def _build_loader(dataset, batch_size: int, num_workers: int, shuffle: bool, dis
         num_workers=num_workers,
     )
     return loader, sampler
+
+
+def _prepare_synthetic_manifest(
+    synthetic_csv: str | Path,
+    synthetic_render_dir: str | Path,
+) -> Path:
+    synthetic_csv = Path(synthetic_csv)
+    synthetic_render_dir = Path(synthetic_render_dir)
+    manifest_path = synthetic_render_dir / "manifest.csv"
+    if manifest_path.exists():
+        return manifest_path
+    render_split_dataset(
+        csv_path=synthetic_csv,
+        split_name=synthetic_render_dir.name,
+        output_root=synthetic_render_dir.parent,
+    )
+    return manifest_path
 
 
 def _resolve_sample_ids(output_dir: Path, filename: str, dataset, seed: int) -> list[str]:
@@ -172,13 +194,21 @@ def run_tokenizer_training(
     hidden_dim: int,
     codebook_size: int,
     code_dim: int,
+    synthetic_csv: str | Path = "",
+    synthetic_render_dir: str | Path = "renders/synthetic",
+    disable_synthetic: bool = False,
 ):
     setup_seed(seed)
     output_dir = Path(output_dir)
     device_obj, distributed = init_distributed(device)
-
-    train_dataset = RenderedTargetDataset(Path(train_manifest))
+    target_augment = build_target_augment()
+    base_train_dataset = RenderedTargetDataset(Path(train_manifest), target_augment=target_augment)
     val_dataset = RenderedTargetDataset(Path(val_manifest))
+    train_dataset = base_train_dataset
+    if synthetic_csv and not disable_synthetic:
+        synthetic_manifest = _prepare_synthetic_manifest(synthetic_csv, synthetic_render_dir)
+        synthetic_dataset = RenderedTargetDataset(synthetic_manifest, target_augment=target_augment)
+        train_dataset = ConcatDataset([base_train_dataset, synthetic_dataset])
     train_loader, train_sampler = _build_loader(
         train_dataset,
         batch_size=batch_size,
@@ -202,7 +232,7 @@ def run_tokenizer_training(
     start_epoch = 1
     best_metric = float("inf")
 
-    train_sample_ids = _resolve_sample_ids(output_dir, "train_sample_ids.json", train_dataset, seed)
+    train_sample_ids = _resolve_sample_ids(output_dir, "train_sample_ids.json", base_train_dataset, seed)
     val_sample_ids = _resolve_sample_ids(output_dir, "val_sample_ids.json", val_dataset, seed + 1)
 
     if resume:
@@ -237,7 +267,12 @@ def run_tokenizer_training(
                 device=device_obj,
                 sample_ids=val_sample_ids,
             )
-            train_rows = select_tokenizer_sample_rows(train_dataset, unwrapped, train_sample_ids, device_obj)
+            train_rows = select_tokenizer_sample_rows(
+                base_train_dataset,
+                unwrapped,
+                train_sample_ids,
+                device_obj,
+            )
             save_epoch_collage(train_rows, output_dir / "train_samples" / f"epoch_{epoch:03d}.png")
             save_epoch_collage(
                 validation["rows"], output_dir / "val_samples" / f"epoch_{epoch:03d}.png"
@@ -261,6 +296,9 @@ def run_tokenizer_training(
                 "hidden_dim": hidden_dim,
                 "codebook_size": codebook_size,
                 "code_dim": code_dim,
+                "synthetic_csv": str(synthetic_csv) if synthetic_csv else "",
+                "synthetic_render_dir": str(synthetic_render_dir),
+                "disable_synthetic": disable_synthetic,
             }
             if float(validation["val_recon_loss"]) <= best_metric:
                 best_metric = float(validation["val_recon_loss"])
@@ -325,4 +363,7 @@ if __name__ == "__main__":
         hidden_dim=args.hidden_dim,
         codebook_size=args.codebook_size,
         code_dim=args.code_dim,
+        synthetic_csv=args.synthetic_csv,
+        synthetic_render_dir=args.synthetic_render_dir,
+        disable_synthetic=args.disable_synthetic,
     )
