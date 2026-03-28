@@ -16,3 +16,9 @@ pip install -r requirements.txt
 python -m ocrfree.training.tokenizer_trainer --manifest renders\train\manifest.csv
 python -m ocrfree.training.predictor_trainer --manifest renders\train\manifest.csv --tokenizer-checkpoint checkpoints\tokenizer\best.pt
 ```
+
+## Inference
+
+```powershell
+python -m ocrfree.infer --input path\to\context.png --predictor-checkpoint checkpoints\predictor\best.pt --tokenizer-checkpoint checkpoints\tokenizer\best.pt --output path\to\predicted.png
+```
