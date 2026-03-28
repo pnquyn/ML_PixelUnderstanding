@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,12 @@ from PIL import Image
 def _to_uint8(tile) -> np.ndarray:
     array = tile.detach().cpu().squeeze(0).numpy()
     return (np.clip(array, 0.0, 1.0) * 255).astype(np.uint8)
+
+
+def select_fixed_sample_ids(ids: list[str], count: int, seed: int) -> list[str]:
+    chosen = list(ids)
+    random.Random(seed).shuffle(chosen)
+    return chosen[:count]
 
 
 def save_epoch_collage(rows: list[dict[str, object]], output_path: Path, pad: int = 4) -> None:

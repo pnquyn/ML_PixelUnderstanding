@@ -15,6 +15,7 @@ from ocrfree.data.preprocessing import resize_and_pad
 class RenderedTargetDataset(Dataset):
     def __init__(self, manifest_path: Path) -> None:
         self.frame = pd.read_csv(manifest_path)
+        self.index_by_id = {str(row["id"]): idx for idx, row in self.frame.iterrows()}
 
     def __len__(self) -> int:
         return len(self.frame)
@@ -24,6 +25,9 @@ class RenderedTargetDataset(Dataset):
         target = resize_and_pad(Image.open(row["target_path"]).convert("L"), TARGET_IMAGE_SIZE)
         target_tensor = torch.from_numpy(np.asarray(target, dtype=np.float32) / 255.0).unsqueeze(0)
         return {"id": str(row["id"]), "target": target_tensor}
+
+    def get_by_id(self, sample_id: str) -> dict[str, torch.Tensor | str]:
+        return self[self.index_by_id[str(sample_id)]]
 
 
 class RenderedPairDataset(Dataset):

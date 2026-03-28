@@ -5,7 +5,12 @@ import torch
 from PIL import Image
 
 from ocrfree.data.datasets import RenderedPairDataset, RenderedTargetDataset
-from ocrfree.training.common import load_checkpoint_state, save_checkpoint_state, save_sample_ids
+from ocrfree.training.common import (
+    load_checkpoint_state,
+    load_sample_ids,
+    save_checkpoint_state,
+    save_sample_ids,
+)
 
 
 def test_rendered_target_dataset_returns_target_and_id(tmp_path: Path) -> None:
@@ -39,29 +44,38 @@ def test_rendered_target_dataset_returns_target_and_id(tmp_path: Path) -> None:
     assert pair_item["target"].shape[-2:] == (32, 384)
 
 
-def test_checkpoint_roundtrip_and_sample_ids(tmp_path: Path) -> None:
+def test_checkpoint_roundtrip_keeps_train_and_val_sample_ids(tmp_path: Path) -> None:
     model = torch.nn.Linear(4, 2)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scaler = torch.cuda.amp.GradScaler(enabled=False)
+    scaler = torch.amp.GradScaler("cuda", enabled=False)
 
     checkpoint_path = tmp_path / "last.pt"
-    sample_ids_path = tmp_path / "sample_ids.json"
+    train_ids_path = tmp_path / "train_sample_ids.json"
+    val_ids_path = tmp_path / "val_sample_ids.json"
 
-    save_sample_ids(sample_ids_path, ["11", "22", "33", "44"])
+    save_sample_ids(train_ids_path, ["1", "2", "3", "4"])
+    save_sample_ids(val_ids_path, ["5", "6", "7", "8"])
     save_checkpoint_state(
         checkpoint_path=checkpoint_path,
         model=model,
         optimizer=optimizer,
         scaler=scaler,
-        epoch=3,
-        best_metric=0.123,
+        epoch=4,
+        best_metric=0.25,
         config={"batch_size": 8},
-        sample_ids=["11", "22", "33", "44"],
+        train_sample_ids=["1", "2", "3", "4"],
+        val_sample_ids=["5", "6", "7", "8"],
+        extra={"latent_shape": (4, 48), "codebook_size": 512, "code_dim": 64},
     )
     state = load_checkpoint_state(checkpoint_path, map_location="cpu")
 
     assert checkpoint_path.exists()
-    assert sample_ids_path.exists()
-    assert state["epoch"] == 3
-    assert state["best_metric"] == 0.123
-    assert state["sample_ids"] == ["11", "22", "33", "44"]
+    assert train_ids_path.exists()
+    assert val_ids_path.exists()
+    assert load_sample_ids(train_ids_path) == ["1", "2", "3", "4"]
+    assert load_sample_ids(val_ids_path) == ["5", "6", "7", "8"]
+    assert state["epoch"] == 4
+    assert state["best_metric"] == 0.25
+    assert state["train_sample_ids"] == ["1", "2", "3", "4"]
+    assert state["val_sample_ids"] == ["5", "6", "7", "8"]
+    assert state["latent_shape"] == (4, 48)
