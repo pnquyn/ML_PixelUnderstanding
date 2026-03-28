@@ -7,10 +7,12 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
 from ocrfree.data.datasets import RenderedPairDataset
+from ocrfree.data.preprocessing import build_context_augment, build_target_augment
+from ocrfree.data.rendering import render_split_dataset
 from ocrfree.models.predictor import ContextToTokenPredictor
 from ocrfree.models.vqvae import VQVAE
 from ocrfree.training.common import (
@@ -44,6 +46,9 @@ def build_predictor_argparser() -> argparse.ArgumentParser:
     parser.add_argument("--num-encoder-layers", type=int, default=4)
     parser.add_argument("--num-decoder-layers", type=int, default=4)
     parser.add_argument("--num-heads", type=int, default=8)
+    parser.add_argument("--synthetic-csv", default="")
+    parser.add_argument("--synthetic-render-dir", default="renders/synthetic")
+    parser.add_argument("--disable-synthetic", action="store_true")
     return parser
 
 
@@ -115,6 +120,23 @@ def _resolve_sample_ids(output_dir: Path, filename: str, dataset, seed: int) -> 
     if is_rank_zero():
         save_sample_ids(path, sample_ids)
     return sample_ids
+
+
+def _prepare_synthetic_manifest(
+    synthetic_csv: str | Path,
+    synthetic_render_dir: str | Path,
+) -> Path:
+    synthetic_csv = Path(synthetic_csv)
+    synthetic_render_dir = Path(synthetic_render_dir)
+    manifest_path = synthetic_render_dir / "manifest.csv"
+    if manifest_path.exists():
+        return manifest_path
+    render_split_dataset(
+        csv_path=synthetic_csv,
+        split_name=synthetic_render_dir.name,
+        output_root=synthetic_render_dir.parent,
+    )
+    return manifest_path
 
 
 def load_tokenizer_from_checkpoint(
@@ -287,13 +309,30 @@ def run_predictor_training(
     num_encoder_layers: int,
     num_decoder_layers: int,
     num_heads: int,
+    synthetic_csv: str | Path = "",
+    synthetic_render_dir: str | Path = "renders/synthetic",
+    disable_synthetic: bool = False,
 ):
     setup_seed(seed)
     output_dir = Path(output_dir)
     device_obj, distributed = init_distributed(device)
-
-    train_dataset = RenderedPairDataset(Path(train_manifest))
+    context_augment = build_context_augment()
+    target_augment = build_target_augment()
+    base_train_dataset = RenderedPairDataset(
+        Path(train_manifest),
+        context_augment=context_augment,
+        target_augment=target_augment,
+    )
     val_dataset = RenderedPairDataset(Path(val_manifest))
+    train_dataset = base_train_dataset
+    if synthetic_csv and not disable_synthetic:
+        synthetic_manifest = _prepare_synthetic_manifest(synthetic_csv, synthetic_render_dir)
+        synthetic_dataset = RenderedPairDataset(
+            synthetic_manifest,
+            context_augment=context_augment,
+            target_augment=target_augment,
+        )
+        train_dataset = ConcatDataset([base_train_dataset, synthetic_dataset])
     train_loader, train_sampler = _build_loader(
         train_dataset,
         batch_size=batch_size,
@@ -324,7 +363,7 @@ def run_predictor_training(
     start_epoch = 1
     best_metric = float("inf")
 
-    train_sample_ids = _resolve_sample_ids(output_dir, "train_sample_ids.json", train_dataset, seed)
+    train_sample_ids = _resolve_sample_ids(output_dir, "train_sample_ids.json", base_train_dataset, seed)
     val_sample_ids = _resolve_sample_ids(output_dir, "val_sample_ids.json", val_dataset, seed + 1)
 
     if resume:
@@ -371,7 +410,7 @@ def run_predictor_training(
                 latent_shape=latent_shape,
             )
             train_rows = _build_predictor_sample_rows(
-                dataset=train_dataset,
+                dataset=base_train_dataset,
                 predictor=unwrapped,
                 tokenizer=tokenizer,
                 sample_ids=train_sample_ids,
@@ -400,6 +439,9 @@ def run_predictor_training(
                 "num_encoder_layers": num_encoder_layers,
                 "num_decoder_layers": num_decoder_layers,
                 "num_heads": num_heads,
+                "synthetic_csv": str(synthetic_csv) if synthetic_csv else "",
+                "synthetic_render_dir": str(synthetic_render_dir),
+                "disable_synthetic": disable_synthetic,
             }
             checkpoint_extra = {
                 "latent_shape": latent_shape,
@@ -477,4 +519,7 @@ if __name__ == "__main__":
         num_encoder_layers=args.num_encoder_layers,
         num_decoder_layers=args.num_decoder_layers,
         num_heads=args.num_heads,
+        synthetic_csv=args.synthetic_csv,
+        synthetic_render_dir=args.synthetic_render_dir,
+        disable_synthetic=args.disable_synthetic,
     )

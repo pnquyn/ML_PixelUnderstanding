@@ -122,3 +122,60 @@ def test_run_predictor_training_writes_checkpoints_and_samples(tmp_path: Path) -
     assert state["latent_shape"] == (4, 48)
     assert state["max_target_tokens"] == 192
     assert state["bos_token_id"] == 32
+
+
+def test_run_predictor_training_renders_and_uses_synthetic_csv(tmp_path: Path) -> None:
+    context_path = tmp_path / "context.png"
+    target_path = tmp_path / "target.png"
+    Image.new("L", (220, 32), color=255).save(context_path)
+    Image.new("L", (220, 32), color=255).save(target_path)
+
+    train_manifest = tmp_path / "train_manifest.csv"
+    val_manifest = tmp_path / "val_manifest.csv"
+    _write_manifest(train_manifest, context_path, target_path, count=4)
+    _write_manifest(val_manifest, context_path, target_path, count=4)
+
+    synthetic_csv = tmp_path / "synthetic_train.csv"
+    pd.DataFrame(
+        [
+            {
+                "id": "syn_1",
+                "language": "English",
+                "context": "hello there general",
+                "target": "kenobi",
+                "max_width": 320,
+            }
+        ]
+    ).to_csv(synthetic_csv, index=False)
+
+    tokenizer_checkpoint = tmp_path / "tokenizer_best.pt"
+    _write_tokenizer_checkpoint(tokenizer_checkpoint)
+
+    synthetic_render_dir = tmp_path / "renders" / "synthetic"
+    output_dir = tmp_path / "checkpoints" / "predictor_synth"
+    run_predictor_training(
+        train_manifest=train_manifest,
+        val_manifest=val_manifest,
+        tokenizer_checkpoint=tokenizer_checkpoint,
+        output_dir=output_dir,
+        epochs=1,
+        batch_size=2,
+        lr=1e-3,
+        num_workers=0,
+        save_every=1,
+        resume="",
+        seed=13,
+        device="cpu",
+        d_model=32,
+        num_encoder_layers=1,
+        num_decoder_layers=1,
+        num_heads=4,
+        synthetic_csv=synthetic_csv,
+        synthetic_render_dir=synthetic_render_dir,
+        disable_synthetic=False,
+    )
+
+    assert (synthetic_render_dir / "manifest.csv").exists()
+    synthetic_manifest = pd.read_csv(synthetic_render_dir / "manifest.csv")
+    assert len(synthetic_manifest) == 1
+    assert (output_dir / "best.pt").exists()
