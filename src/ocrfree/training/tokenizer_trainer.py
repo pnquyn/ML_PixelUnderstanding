@@ -16,12 +16,36 @@ def compute_tokenizer_loss(
 
 def build_tokenizer_argparser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--train-manifest", required=True)
+    parser.add_argument("--val-manifest", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--output-dir", default="checkpoints/tokenizer")
+    parser.add_argument("--num-workers", type=int, default=4)
+    parser.add_argument("--save-every", type=int, default=1)
+    parser.add_argument("--resume", default="")
+    parser.add_argument("--seed", type=int, default=13)
+    parser.add_argument("--device", default="cuda")
     return parser
+
+
+def select_tokenizer_sample_rows(dataset, model, sample_ids, device):
+    rows = []
+    model.eval()
+    with torch.no_grad():
+        for sample_id in sample_ids:
+            item = next(sample for sample in dataset if str(sample["id"]) == str(sample_id))
+            target = item["target"].unsqueeze(0).to(device)
+            recon, _, _ = model(target)
+            rows.append(
+                {
+                    "left": target[0].cpu(),
+                    "middle": recon[0].cpu(),
+                    "right": target[0].cpu(),
+                }
+            )
+    return rows
 
 
 if __name__ == "__main__":
