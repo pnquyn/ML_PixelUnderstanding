@@ -13,8 +13,8 @@ pip install -r requirements.txt
 ## Training
 
 ```powershell
-python -m ocrfree.training.tokenizer_trainer --manifest renders\train\manifest.csv
-python -m ocrfree.training.predictor_trainer --manifest renders\train\manifest.csv --tokenizer-checkpoint checkpoints\tokenizer\best.pt
+torchrun --nproc_per_node=2 -m ocrfree.training.tokenizer_trainer --train-manifest renders\train\manifest.csv --val-manifest renders\val\manifest.csv --output-dir checkpoints\tokenizer
+torchrun --nproc_per_node=2 -m ocrfree.training.predictor_trainer --train-manifest renders\train\manifest.csv --val-manifest renders\val\manifest.csv --tokenizer-checkpoint checkpoints\tokenizer\best.pt --output-dir checkpoints\predictor
 ```
 
 ## Inference

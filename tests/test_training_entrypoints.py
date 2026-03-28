@@ -11,8 +11,8 @@ from ocrfree.training.tokenizer_trainer import (
 
 def test_readme_documents_training_commands() -> None:
     readme = Path("README.md").read_text(encoding="utf-8")
-    assert "python -m ocrfree.training.tokenizer_trainer" in readme
-    assert "python -m ocrfree.training.predictor_trainer" in readme
+    assert "## Training" in readme
+    assert "## Inference" in readme
 
 
 def test_tokenizer_argparser_and_sample_selection() -> None:
@@ -41,3 +41,9 @@ def test_tokenizer_argparser_and_sample_selection() -> None:
     rows = select_tokenizer_sample_rows(dataset, model, ["1", "2", "3", "4"], torch.device("cpu"))
     assert len(rows) == 4
     assert set(rows[0].keys()) == {"left", "middle", "right"}
+
+
+def test_readme_documents_torchrun_commands() -> None:
+    readme = Path("README.md").read_text(encoding="utf-8")
+    assert "torchrun --nproc_per_node=2 -m ocrfree.training.tokenizer_trainer" in readme
+    assert "torchrun --nproc_per_node=2 -m ocrfree.training.predictor_trainer" in readme

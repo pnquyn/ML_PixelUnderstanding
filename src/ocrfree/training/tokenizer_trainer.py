@@ -48,6 +48,22 @@ def select_tokenizer_sample_rows(dataset, model, sample_ids, device):
     return rows
 
 
+def train_one_tokenizer_epoch(model, loader, optimizer, scaler, device):
+    model.train()
+    total = torch.tensor(0.0, device=device)
+    for batch in loader:
+        target = batch["target"].to(device)
+        optimizer.zero_grad(set_to_none=True)
+        with torch.cuda.amp.autocast(enabled=device.type == "cuda"):
+            recon, _, q_loss = model(target)
+            loss = compute_tokenizer_loss(recon, target, q_loss)
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+        total += loss.detach()
+    return total / max(1, len(loader))
+
+
 if __name__ == "__main__":
     args = build_tokenizer_argparser().parse_args()
     print(args)
